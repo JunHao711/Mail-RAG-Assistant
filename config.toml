@@ -1,0 +1,32 @@
+# 非机密设定。密码放 .env。每个版本只加该版本用得到的。
+
+[database]
+host = "127.0.0.1"
+port = 5433          # 5432 已被笔电本机的 Postgres 占用
+name = "mailpilot"
+user = "mailpilot"
+
+[sync]
+years_back = 2       # 只在第一次同步时用来算固定起点
+
+[log]
+keep_days = 30
+
+[chunks]             # 改了要清空 chunks 表重建
+size = 400           # tokens
+overlap = 50
+
+[llm]                # 只给假邮件用；真邮件只用笔电的 Ollama（写死在 ollama.py）
+api_model = "openai/gpt-6-luna"
+
+# 顺序就是优先级：同时符合时取最上面的。改了要补标记并重新训练。
+[categories]
+"求职" = "和我投过的申请有关：已收到、已被查看、拒绝、面试、offer"
+"账单" = "账单、收据、付款、保险"
+"学校" = "课程、考试、学校通知"
+"个人" = "真人写给我的信"
+"订单" = "购物、物流、订票"
+"通知" = "登录、安全、验证码、GitHub 等系统通知"
+"职位推荐" = "推荐我去投的职位（还没投）"
+"推广" = "广告、优惠、newsletter、Facebook 和 LinkedIn 等社交通知"
+"其他" = "以上都不是，或没把握"

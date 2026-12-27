@@ -1,0 +1,71 @@
+# 比较普通 RAG 和 agent 的 10 题：每题都要看两封以上的信。格式和 questions.toml 一样。
+
+[[question]]
+kind = "many"
+question = "How much did my Telkita bills from January to June 2026 come to in total?"
+answer = "RM 617.05"
+must = [["617.05"]]
+mails = ["demo-010", "demo-014", "demo-018", "demo-023", "demo-030", "demo-036"]
+
+[[question]]
+kind = "many"
+question = "我 2026 年在 Pasarku 下了几张单？总共多少钱（不扣退款）？"
+answer = "6 张，RM 1,434.70"
+must = [["6", "六"], ["1,434.70", "1434.70", "1,434.7", "1434.7"]]
+mails = ["demo-011", "demo-020", "demo-040", "demo-060", "demo-083", "demo-094"]
+
+[[question]]
+kind = "many"
+question = "Which of my Telkita bills in 2026 was the highest, and why?"
+answer = "June, RM 171.65, because of roaming in Japan"
+must = [["june"], ["171.65"], ["roaming"]]
+mails = ["demo-010", "demo-014", "demo-018", "demo-023", "demo-030", "demo-036", "demo-045", "demo-055", "demo-071", "demo-084", "demo-098"]
+
+[[question]]
+kind = "many"
+question = "我 2026 年申请过哪几家公司？哪几家给了我 offer？"
+answer = "Northgate Systems、Lumora Air、Kestrel Analytics、Bayu Logistics；Lumora Air 和 Kestrel Analytics 给了 offer"
+must = [["northgate"], ["lumora"], ["kestrel"], ["bayu"]]
+mails = ["demo-075", "demo-078", "demo-077", "demo-058"]
+
+[[question]]
+kind = "many"
+question = "What is the difference in monthly salary between my Lumora Air and Kestrel Analytics offers?"
+answer = "RM 300"
+must = [["rm300"]]
+mails = ["demo-078", "demo-077"]
+
+[[question]]
+kind = "many"
+question = "我两个学期的学费一共多少？"
+answer = "RM 15,250.00"
+must = [["15,250", "15250"]]
+mails = ["demo-002", "demo-009"]
+
+[[question]]
+kind = "many"
+question = "What time do I now land in Kuala Lumpur on my return from Osaka, and what was the original time?"
+answer = "00:35 on 12 June, originally 23:05 on 11 June"
+must = [["00:35", "12:35am"], ["23:05", "11:05pm"]]
+mails = ["demo-021", "demo-032"]
+
+[[question]]
+kind = "many"
+question = "How much did I pay for my motor insurance renewals in 2025 and 2026 together?"
+answer = "RM 2,281.75"
+must = [["2,281.75", "2281.75"]]
+mails = ["demo-001", "demo-017"]
+
+[[question]]
+kind = "many"
+question = "我两次牙医检查的洗牙费用差多少？"
+answer = "RM 10"
+must = [["rm10"]]
+mails = ["demo-027", "demo-091"]
+
+[[question]]
+kind = "many"
+question = "Which months in 2026 was my Telkita bill above RM 90?"
+answer = "March and June"
+must = [["march"], ["june"]]
+mails = ["demo-010", "demo-014", "demo-018", "demo-023", "demo-030", "demo-036", "demo-045", "demo-055", "demo-071", "demo-084", "demo-098"]

@@ -1,0 +1,23 @@
+name: mail-pilot
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17
+    environment:
+      POSTGRES_DB: mailpilot
+      POSTGRES_USER: mailpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请先在 .env 设定 POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"   # 只限本机
+    volumes:
+      - db:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      # 用 TCP 检查：初始化期间的临时 server 只听 socket，不会误报 ready
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mailpilot", "-d", "mailpilot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db:

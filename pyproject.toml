@@ -1,0 +1,25 @@
+[project]
+name = "mail-pilot"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography>=51.0.1",
+    "google-auth-oauthlib>=1.6.0",
+    "onnxruntime>=1.32.0",
+    "psycopg[binary]>=3.2",
+    "pypdf>=7.4",
+    "python-dotenv>=1.0",
+    "scikit-learn>=1.10",
+    "tokenizers>=0.21,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["real_translation: 用真的翻译模型"]
+pythonpath = ["."]
