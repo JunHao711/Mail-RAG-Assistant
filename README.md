@@ -99,6 +99,6 @@ The tests use fake emails and a fake model. The database must be running.
 
 ## Who did what
 
-I set the requirements, approved the plans and checked the results. Claude Code wrote almost all of the code and tests. It also drafted the fake emails, questions and expected answers. For my real emails, `gpt-oss:20b` drafted the questions and expected answers, and I marked the results.
+I set the requirements, approved the plans and checked the results. Claude Code wrote almost all of the code and tests. It also drafted the fake emails, questions and expected answers, and I have not checked all of those. For my real emails, `gpt-oss:20b` drafted the questions and expected answers, and I marked the results.
 
 To use it with a real mailbox, see the [setup guide](docs/guide.zh.md) (Chinese).

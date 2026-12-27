@@ -57,7 +57,7 @@ The model must not use anything from a malicious email, so repeating its text al
 - **Neither reranking nor the agent is proven clearly better.** Before the tests, the bar was 5 more correct answers for reranking and 3 for the agent. They gained 3 and 2.
 - **The real-email scores may be too high.** `gpt-oss:20b` drafted the questions and the expected answers. It also does the reranking and writes the answers. I checked the questions one by one.
 - **The answer test is not fully new.** It uses the same 30 questions as the search test. Claude suggested its targets (27/30 and 9/10).
-- **The fake-email test needs more checking.** Claude drafted the emails, questions and expected answers. I read the questions, but I have not checked every answer.
+- **The fake-email test needs more checking.** Claude drafted the emails, questions and expected answers. I have not checked all of them myself.
 - **Real and fake scores cannot be compared.** The emails, questions and models are different.
 
 ## What failed or did not help
