@@ -97,8 +97,4 @@ The tests use fake emails and a fake model. The database must be running.
 - Labels are about 84% correct. This is an estimate.
 - It runs on my laptop. It is not deployed to a server.
 
-## Who did what
-
-I set the requirements, approved the plans and checked the results. Claude Code wrote almost all of the code and tests. It also drafted the fake emails, questions and expected answers, and I have not checked all of those. For my real emails, `gpt-oss:20b` drafted the questions and expected answers, and I marked the results.
-
 To use it with a real mailbox, see the [setup guide](docs/guide.zh.md) (Chinese).
