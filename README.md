@@ -33,6 +33,48 @@ Before every request to OpenRouter, the code checks the whole database. If one e
 
 More: [design and decisions](docs/design.md).
 
+## Folder structure
+
+```
+Mail-RAG-Assistant/
+├── mailpilot/       main program
+├── tests/           automated tests
+├── demo/            fake emails and test questions
+├── docs/            design, test results, setup guide, images
+├── config.toml      settings: labels, chunk size, OpenRouter model
+├── compose.yaml     starts the database in Docker
+├── pyproject.toml   Python packages (exact versions in uv.lock)
+└── .env.example     empty template for passwords and keys
+```
+
+These are created on my laptop and are not on GitHub:
+
+| Path | What is inside |
+|---|---|
+| `.env` | Database password and API keys |
+| `data/` | Encrypted Gmail token |
+| `models/` | Two small models: `multilingual-e5-small` turns text into numbers, `opus-mt-zh-en` translates Chinese questions into English |
+| `logs/` | Run logs, without email content |
+| `reports/` | Reports and test results |
+| `~/.mail-pilot/` | Encryption key and Google client file |
+| `~/mail-pilot-backups/` | Encrypted backups of my labels and test questions |
+
+The emails are in the Docker database, not in this folder.
+
+Inside `mailpilot/`:
+
+| Job | Files |
+|---|---|
+| Commands | `__main__.py` |
+| Gmail and sync | `auth.py`, `gmail.py`, `sync.py`, `parse.py` |
+| Clean emails, mark sensitive ones | `clean.py`, `sensitive.py` |
+| Labels | `labeling.py`, `classify.py`, `apply.py` |
+| Prepare for search | `index.py`, `pdf.py`, `embed.py` |
+| Search and answer | `translate.py`, `search.py`, `answer.py`, `agent.py` |
+| Choose the AI model | `llm.py`, `ollama.py` |
+| Tests of search and answers | `eval_set.py` (real emails), `demo_eval.py` and `demo.py` (fake emails) |
+| Other | `config.py`, `db.py`, `schema.sql`, `log.py`, `report.py`, `telegram.py` |
+
 ## Results
 
 | Test | Score |
