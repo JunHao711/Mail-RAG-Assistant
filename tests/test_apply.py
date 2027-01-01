@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from mailpilot import apply, classify, labeling, sync
+from mailpilot import apply, classify, labeling, ollama, sync
 from mailpilot.gmail import GmailError, NotFound
 from test_labeling import add, folders  # noqa: F401（备份写到暂存资料夹）
 
@@ -262,3 +262,59 @@ def test_learned_flag_survives_backup_and_old_backups_still_load(box):
     labeling.save("senders", [("old@x.example", 0, "账单", None)])
     labeling.restore(box)
     assert box.execute("SELECT address, learned FROM sender_labels").fetchall() == [("old@x.example", False)]
+
+
+CATEGORIES = {name: "说明" for name in ORDER}
+
+
+def llm_box(conn, monkeypatch, answer="账单"):
+    """新用户：一封都没标过。回传模型看过的文字。"""
+    conn.execute("INSERT INTO sync_state (sync_start_date, last_history_id) VALUES (now(), '1')")
+    for i in range(12):
+        add(conn, f"m{i}", f"S <s{i}@x.example>", f"mail {i}", n=i)
+    conn.execute("UPDATE emails SET body_clean = body_text, is_sensitive = (gmail_id = 'm11-11')")
+    seen = []
+
+    def ask(system, user, schema, **_):
+        seen.append(user)
+        if isinstance(answer, Exception):
+            raise answer
+        return {"label": answer}
+    monkeypatch.setattr(ollama, "ask", ask)
+    return seen
+
+
+def test_new_user_without_labels_gets_labels_from_the_llm(conn, monkeypatch):
+    seen = llm_box(conn, monkeypatch)
+    assert not classify.enough(conn)
+    since = apply.start_time(conn, save=True)
+    r = apply.classify_with_llm(conn, CATEGORIES, {"账单": ["A | b"], "没有的类别": ["x"]}, since)
+    assert r["done"] == 9 and r["sensitive"] == 1  # 最近 10 封，敏感信不给模型看
+    assert len(seen) == 9 and not any("mail 11" in s for s in seen)
+    g = FakeGmail(conn)
+    assert apply.add_labels(conn, g, apply.waiting(conn, NAMES, since), NAMES)["done"] == 9 and g.mp("m10-10") == {"账单"}
+    assert apply.classify_with_llm(conn, CATEGORIES, {}, since)["done"] == 0  # 第二次不会重做
+    g.user_sets("m10-10", "求职")  # 更正后，同一个寄件人不用再问模型
+    apply.read_changes(conn, NAMES, ORDER)
+    add(conn, "new", "S <s10@x.example>", n=20)
+    apply.classify_with_llm(conn, CATEGORIES, {}, since)
+    assert len(seen) == 9 and conn.execute("SELECT label FROM classifications WHERE thread_id = 'new'").fetchone()[0] == "求职"
+
+
+def test_llm_errors_are_explained_and_never_saved(conn, monkeypatch):
+    llm_box(conn, monkeypatch, "没有这个类别")
+    with pytest.raises(sync.SyncError, match="连续 3 次"):
+        apply.classify_with_llm(conn, CATEGORIES, {})
+    import requests
+    monkeypatch.setattr(ollama, "ask", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError()))
+    with pytest.raises(sync.SyncError, match="请打开 Ollama"):
+        apply.classify_with_llm(conn, CATEGORIES, {})
+    assert conn.execute("SELECT count(*) FROM classifications").fetchone()[0] == 0
+
+
+def test_classifier_takes_over_when_there_are_enough_labels(box, monkeypatch):
+    assert not classify.enough(box)
+    monkeypatch.setattr(classify, "ENOUGH", 8)
+    assert classify.enough(box)
+    box.execute("UPDATE labeled_threads SET label = '求职'")
+    assert not classify.enough(box)  # 只有一种类别，训练不了

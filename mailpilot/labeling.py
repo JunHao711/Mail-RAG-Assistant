@@ -125,6 +125,8 @@ def create_last(conn: psycopg.Connection) -> int:
     chosen: dict[str, tuple] = {}
     senders = Counter()
     for name, size in _LAST.items():
+        if name and name not in names:  # 使用者改过类别
+            continue
         rank = -scores[:, names.index(name)] if name else scores.max(axis=1)
         picked = 0
         for i in rank.argsort(kind="stable"):
@@ -166,9 +168,12 @@ def create_sample(conn: psycopg.Connection, rng: random.Random | None = None) ->
         return
     rng = rng or random.Random()
     threads = _received_threads(conn)
-    if len(threads) < TEST_SIZE + TRAIN_SIZE:
-        raise LabelError(f"对话不够 {TEST_SIZE + TRAIN_SIZE} 个，请先执行 sync")
+    if not threads:
+        raise LabelError("还没有信，请先执行 sync")
     rng.shuffle(threads)
+    if len(threads) < TEST_SIZE + TRAIN_SIZE:  # 小 inbox：全部拿来标，不留测试题
+        _insert(conn, [(t, "train") for t in threads], 0)
+        return
     test, pool = threads[:TEST_SIZE], threads[TEST_SIZE:]
 
     groups: dict[str, list] = {}
@@ -411,3 +416,6 @@ def run(conn: psycopg.Connection, categories: dict[str, str], read=input, write=
     finally:
         if path := backup(conn):
             write(f"已加密备份到：{path}")
+        done = conn.execute("SELECT count(label) FROM labeled_threads").fetchone()[0]
+        if done < classify.ENOUGH:
+            write(f"标了 {done} 个。满 {classify.ENOUGH} 个之前，run 会用笔电的 LLM 分类；满了才改用你教的分类器。")

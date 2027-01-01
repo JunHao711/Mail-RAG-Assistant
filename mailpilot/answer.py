@@ -95,6 +95,11 @@ def _check_links(conn: psycopg.Connection, result: Answer) -> None:
                            "要付款或登入，请自己打开官方网站或 app。")
 
 
+def fail(result: Answer, provider: str, which: str) -> None:
+    result.text, result.failed = f"AI 不能用，只列出{which}的信。{llm.advice(provider)}。", True
+    result.warnings.append("这些信没有给 AI 检查过，可能有骗人的内容。")
+
+
 def warn(conn: psycopg.Connection, result: Answer) -> None:
     """由代码检查网址、加上警告，不靠模型。"""
     _check_links(conn, result)
@@ -145,7 +150,8 @@ def ask(conn: psycopg.Connection, embedder, question: str, provider: str = "loca
         numbers = [n for n in dict.fromkeys(reply["sources"]) if 1 <= n <= len(readable)]
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
         log.warning("answer failed error=%s", type(e).__name__)
-        result.text, result.failed = "模型不能用，只列出搜到的信。", True
+        fail(result, provider, "搜到")
+        warn(conn, result)
         return result
     if reply["found"] is True and text and numbers:  # 说有答案，却指不出是哪一封，就不算
         result.text, result.found, result.sources = text, True, [readable[n - 1] for n in numbers]

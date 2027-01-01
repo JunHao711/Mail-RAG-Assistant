@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: mailpilot
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请先在 .env 设定 POSTGRES_PASSWORD}
     ports:
-      - "127.0.0.1:5433:5432"   # 只限本机
+      - "127.0.0.1:${MAILPILOT_PORT:-5433}:5432"   # 只限本机
     volumes:
       - db:/var/lib/postgresql/data
     mem_limit: 512m

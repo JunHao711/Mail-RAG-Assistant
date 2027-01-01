@@ -22,6 +22,7 @@ def no_ollama(monkeypatch):
     def ask(*args, **kwargs):
         raise requests.ConnectionError
     monkeypatch.setattr(ollama, "ask", ask)
+    monkeypatch.setattr(ollama, "advice", lambda: "请打开 Ollama")
 
 
 @pytest.fixture

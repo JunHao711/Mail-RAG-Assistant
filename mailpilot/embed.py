@@ -32,13 +32,18 @@ def download(folder: Path = MODEL_DIR, url: str = URL, files: dict[str, str] = F
         if path.exists():
             continue
         tmp = path.with_suffix(".part")
-        with requests.get(url + name, stream=True, timeout=60) as r, tmp.open("wb") as f:
-            r.raise_for_status()
-            for chunk in r.iter_content(1 << 20):
-                f.write(chunk)
+        print(f"第一次使用，正在下载 {folder.name} 的 {path.name}（只需一次，全部模型最多约 600 MB）…", flush=True)
+        try:
+            with requests.get(url + name, stream=True, timeout=60) as r, tmp.open("wb") as f:
+                r.raise_for_status()
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+        except requests.RequestException as e:
+            tmp.unlink(missing_ok=True)
+            raise config.SetupError(f"模型下载失败（{type(e).__name__}）。请检查网络，再执行一次") from e
         if _sha256(tmp) != expected:
             tmp.unlink()
-            raise RuntimeError(f"模型档案 {name} 的 sha256 不符，已删除")
+            raise config.SetupError(f"模型档案 {name} 的 sha256 不符，已删除")
         tmp.replace(path)
 
 

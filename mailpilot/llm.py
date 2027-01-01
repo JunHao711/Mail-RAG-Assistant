@@ -28,6 +28,10 @@ def name(provider: str) -> str:
     return f"{config.load()['llm']['api_model']}（OpenRouter）" if provider == "api" else f"{ollama.MODEL}（笔电）"
 
 
+def advice(provider: str = "local") -> str:
+    return ollama.advice() if provider == "local" else "OpenRouter 没有回应。请检查网络、.env 里的 OPENROUTER_API_KEY 和余额"
+
+
 def ask(conn: psycopg.Connection, system: str, user: str, schema: dict, num_ctx: int,
         provider: str = "local") -> dict:
     """conn 是内容来源的数据库。失败时 raise requests.RequestException 或 ValueError。"""

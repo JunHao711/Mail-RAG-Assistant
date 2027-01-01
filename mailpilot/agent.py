@@ -198,7 +198,7 @@ def ask(conn: psycopg.Connection, embedder, question: str, today: dt.date | None
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
         log.warning("agent failed error=%s", type(e).__name__)
-        result.text, result.failed = "模型不能用，只列出看过的信。", True
+        answer.fail(result, provider, "看过")
     finally:
         result.mails = [*tools.seen.values(), *tools.blocked.values()]
         answer.warn(conn, result)

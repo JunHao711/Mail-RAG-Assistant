@@ -108,18 +108,29 @@ More: [all scores and limits](docs/eval.md).
 
 ## Try it with fake emails
 
-You do not need a Gmail account. You need [uv](https://docs.astral.sh/uv/), Docker, and an OpenRouter API key.
+You do not need a Gmail account. You need:
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (open it first)
+- an OpenRouter API key, **or** [Ollama](https://ollama.com/download) and about 32 GB of memory
 
 1. Install:
 
    ```
+   git clone https://github.com/JunHao711/Mail-RAG-Assistant.git
+   cd Mail-RAG-Assistant
    uv sync
    cp .env.example .env
    ```
 
 2. Open `.env`. Set `POSTGRES_PASSWORD` to any password, and `OPENROUTER_API_KEY` to your key.
 
-3. Start the database and load the 105 fake emails. The first run also downloads the embedding model.
+   No key? Leave it empty and download the local model (about 14 GB):
+
+   ```
+   ollama pull gpt-oss:20b
+   ```
+
+3. Start the database and load the 105 fake emails. The first run also downloads two small models (about 600 MB).
 
    ```
    docker compose up -d --wait
@@ -138,7 +149,21 @@ You do not need a Gmail account. You need [uv](https://docs.astral.sh/uv/), Dock
    uv run python -m mailpilot ask "How much did my Telkita bills from January to June 2026 come to in total?" --demo --agent
    ```
 
-No API key? Install Ollama with `gpt-oss:20b` and leave the key empty. You need about 32 GB of memory. The agent works too, but it is weaker: it got 6 or 7 of 10 questions right.
+With the local model, the agent is weaker: it got 6 or 7 of 10 questions right.
+
+If port 5433 is already used, set `MAILPILOT_PORT=5434` in `.env`.
+
+## Use it with your own Gmail
+
+Follow the [setup guide](docs/guide.md) ([中文](docs/guide.zh.md)). You do not have to label any emails first. These are the commands you need:
+
+| Command | What it does |
+|---|---|
+| `run` | Copies new emails, adds labels, prepares the search |
+| `run --dry-run` | The same, but does not change Gmail |
+| `ask "..."` | Answers a question and shows the sources |
+| `search "..."` | Lists matching emails |
+| `undo-labels` | Removes the labels the program added |
 
 ## Run the tests
 
@@ -155,9 +180,12 @@ The tests use fake emails and a fake model. The database must be running.
 - About 1 in 8 answers is wrong. Always check the source.
 - It can miss a malicious email.
 - One question takes about 20 seconds with the laptop model.
-- Labels need training first. I labeled 470 conversations by hand, and a new user must label their own. On my mailbox, labels are about 84% correct. This is an estimate.
+- Labels are often wrong. Without training, the laptop model got 79 of 100 right on my mailbox, but only 40 of 60 on Enron work emails. It is weakest at personal messages and job applications. After I labeled 470 conversations by hand, it is about 84% (an estimate).
+- The program's messages are in Chinese. The setup guide explains the common ones.
 - If an email has many links to one website, the ones shown may not be the right ones.
 - Emails in the local database are not encrypted.
 - It runs on my laptop. It is not deployed to a server.
 
-To use it with a real mailbox, see the [setup guide](docs/guide.zh.md) (Chinese).
+## License
+
+[MIT](LICENSE)

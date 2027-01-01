@@ -6,6 +6,7 @@ from mailpilot import config
 
 LOG_DIR = config.ROOT / "logs"
 log = logging.getLogger("mailpilot")  # 只收本项目的讯息，不收第三方套件的
+log.addHandler(logging.NullHandler())  # 还没 setup 时不要印到画面
 
 
 def setup(keep_days: int) -> None:

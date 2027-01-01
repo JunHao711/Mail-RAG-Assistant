@@ -200,7 +200,11 @@ def _with_copies(conn: psycopg.Connection, found: list[tuple[int | None, Hit]], 
 def search(conn: psycopg.Connection, embedder, question: str, filters: Filters | None = None,
            limit: int = 8) -> list[Hit]:
     filters = filters or Filters()
-    return _with_copies(conn, _ranked(conn, embedder, question, filters, limit), filters)
+    hits = _with_copies(conn, _ranked(conn, embedder, question, filters, limit), filters)
+    blocked = _ordering_ai(conn, [h.gmail_id for h in hits])
+    for hit in hits:
+        hit.orders_ai = hit.gmail_id in blocked
+    return hits
 
 
 def _rewrite(conn: psycopg.Connection, question: str, provider: str) -> str | None:

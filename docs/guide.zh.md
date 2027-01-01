@@ -1,6 +1,6 @@
 # Mail-RAG-Assistant 使用手册
 
-作品介绍和分数见 [README](../README.md)。这份是真邮箱的安装、指令和退出步骤。
+[English](guide.md) · 作品介绍和分数见 [README](../README.md)。这份是真邮箱的安装、指令和退出步骤。
 
 放在自己机器上的 Gmail 助理，只给一个人、一个个人 Gmail 用。目标是帮忙分类、搜索和提醒，
 邮件内容尽量不离开自己的机器。
@@ -41,11 +41,14 @@ flowchart LR
 
 ## 安装
 
-需要 [uv](https://docs.astral.sh/uv/) 和 Docker Desktop。以下在 PowerShell 执行。
+需要 [uv](https://docs.astral.sh/uv/)、Docker Desktop 和 [Ollama](https://ollama.com/download)，都要先打开。建议 32 GB 内存。以下在 PowerShell 执行。
 
-1. 安装套件，并建立数据库密码：
+1. 下载项目和笔电的模型（约 14 GB），安装套件，并建立数据库密码：
 
    ```powershell
+   git clone https://github.com/JunHao711/Mail-RAG-Assistant.git
+   cd Mail-RAG-Assistant
+   ollama pull gpt-oss:20b
    uv sync
    Copy-Item .env.example .env
    uv run python -c "import secrets; print(secrets.token_hex(24))"
@@ -53,7 +56,7 @@ flowchart LR
 
    把最后一行印出的字串填进 `.env` 的 `POSTGRES_PASSWORD=` 后面，要在第一次启动数据库之前填好。
 
-2. 启动数据库：
+2. 启动数据库（5433 port 已经有人用的话，在 `.env` 加 `MAILPILOT_PORT=5434`）：
 
    ```powershell
    docker compose up -d --wait
@@ -98,7 +101,7 @@ flowchart LR
 | `verify` | 比对 Gmail 和本机的信件 ID，不改任何东西 |
 | `report` | 产生统计报告，存到 `reports/` |
 
-- **先教它才能分类：** 新用户要先用 `label` 手动标一批信，再用 `label-senders` 给常见寄件人选类别。作者标了 470 个对话。搜索和问答不用先标。
+- **不用先标信：** 手动标记不到 200 个时，由笔电的 LLM 看 `config.toml` 的类别说明来分。在作者的邮箱，100 封对 79 封；Enron 的公司 mail，60 封只对 40 封。「个人」和「求职」最容易错。想更准，就用 `label` 手动标，满 200 个后改用你教的分类器。
 - **答案里的网址不能直接点：** 只显示来源的信里真的有的网址，写成 `hxxps://shop[.]example`。没有检查过网址安不安全。
 - **改 label 就是在教它：** 在 Gmail 换掉 `AI/` label，下次 `run` 会记住。不会改回去。
 - 出错通知（可以不填）：在 `.env` 填 `TELEGRAM_BOT_TOKEN`，传一句话给 bot，再执行 `telegram-test`。

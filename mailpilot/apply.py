@@ -6,8 +6,9 @@ from collections import Counter
 from email.utils import parseaddr
 
 import psycopg
+import requests
 
-from mailpilot import classify
+from mailpilot import classify, llm
 from mailpilot.gmail import Gmail, GmailError, NotFound
 from mailpilot.log import log
 from mailpilot.sync import MAX_CONSECUTIVE_API_FAILURES, SyncError
@@ -108,6 +109,42 @@ def classify_new(conn: psycopg.Connection, embedder=None, progress=lambda n, tot
             """INSERT INTO classifications (thread_id, predicted_label, label, confidence)
                VALUES (%s, %s, %s, %s)""", [(t, label, label, confidence) for t, label, confidence in decided])
     return len(decided)
+
+
+def classify_with_llm(conn: psycopg.Connection, categories: dict[str, str], examples: dict[str, list[str]],
+                      since=None, limit: int | None = None, progress=lambda n, total: None) -> Counter:
+    """手动标记还不够时用。一封约 2 秒，所以只分要加 label 的对话，不分全部旧信；分好一封存一封，中断后可以接着跑。
+    敏感信不给模型看，就不分。寄件人已经有答案的（从更正学到的）不用问模型。"""
+    rows = conn.execute(
+        """SELECT * FROM (SELECT DISTINCT ON (thread_id) thread_id, gmail_id, sender, subject, body_clean, is_sensitive, date
+                          FROM emails e WHERE NOT is_sent
+                            AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.thread_id = e.thread_id)
+                          ORDER BY thread_id, date DESC, gmail_id) newest
+           WHERE %(since)s::timestamptz IS NULL OR date >= %(since)s ORDER BY date DESC, gmail_id LIMIT %(limit)s""",
+        {"since": since, "limit": limit}).fetchall()
+    senders, result, in_a_row = classify.sender_list(conn), Counter(), 0
+    for n, (thread_id, gmail_id, sender, subject, body, sensitive, _) in enumerate(rows, 1):
+        label = senders.get(parseaddr(sender)[1].lower(), classify.MIXED)
+        if label == classify.MIXED and sensitive:
+            result["sensitive"] += 1
+            continue
+        if label == classify.MIXED:
+            try:
+                label = classify.ask_llm(conn, categories, examples, sender, subject, body or "")
+            except requests.RequestException as e:
+                raise SyncError(f"分类停了。{llm.advice()}。已经分好的有存，再执行一次会接着跑") from e
+            except (ValueError, KeyError, TypeError) as e:  # 这封下次再试
+                log.warning("label failed id=%s error=%s", gmail_id, type(e).__name__)
+                result["failed"] += 1
+                in_a_row += 1
+                if in_a_row == MAX_CONSECUTIVE_API_FAILURES:
+                    raise SyncError(f"笔电的模型连续 {in_a_row} 次回传坏的答案，已停止；再执行一次会接着跑") from e
+                continue
+            in_a_row = 0
+        conn.execute("INSERT INTO classifications (thread_id, predicted_label, label) VALUES (%s, %s, %s)", [thread_id, label, label])
+        result["done"] += 1
+        progress(n, len(rows))
+    return result
 
 
 def start_time(conn: psycopg.Connection, save: bool):

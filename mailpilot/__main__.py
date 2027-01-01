@@ -29,7 +29,8 @@ def show_progress(n: int, total: int) -> None:
 
 def label_mail(conn: psycopg.Connection, client: gmail.Gmail, dry_run: bool, limit: int | None, old: bool) -> None:
     """同步之后：看使用者改了什么 → 分类 → 加 label。只显示数量。"""
-    order = list(config.load()["categories"])
+    settings = config.load()
+    order = list(settings["categories"])
     names = {i: name for i, name in client.our_labels().items() if name in order}
     apply.check_labels_exist(conn, names)
     changes = apply.read_changes(conn, names, order)
@@ -39,13 +40,21 @@ def label_mail(conn: psycopg.Connection, client: gmail.Gmail, dry_run: bool, lim
         if changes["learned"]:
             labeling.backup(conn)
             labeling.backup_senders(conn)
-    if n := apply.classify_new(conn, progress=show_progress):
-        print(f"新分类 {n} 个对话（只存数据库）。")
-    todo = apply.waiting(conn, names, None if old else apply.start_time(conn, save=not dry_run), limit)
+    since = None if old else apply.start_time(conn, save=not dry_run)
+    if classify.enough(conn):
+        if n := apply.classify_new(conn, progress=show_progress):
+            print(f"新分类 {n} 个对话（只存数据库）。")
+    else:
+        clean.fill(conn)
+        print(f"手动标记还不到 {classify.ENOUGH} 个，所以用笔电的 LLM 分类，一封约 2 秒。分错的在 Gmail 改 label，下次会记住。")
+        r = apply.classify_with_llm(conn, settings["categories"], settings.get("label_examples", {}), since, limit, show_progress)
+        print(f"分好 {r['done']} 个对话" + (f"，{r['failed']} 个下次再试" if r["failed"] else "")
+              + (f"，{r['sensitive']} 个敏感的没有分" if r["sensitive"] else "") + "。")
+    todo = apply.waiting(conn, names, since, limit)
     print(f"要加 label 的信：{len(todo)} 封" + "".join(
         f"\n  AI/{name}：{count}" for name, count in Counter(t[1] for t in todo).most_common()))
     if dry_run:
-        print("只是试跑，Gmail 没有改动。")
+        print("只是试跑，Gmail 没有改动。分类结果存在本机，正式 run 会直接用。")
         return
     if old and todo and input("真的要加到 Gmail 吗？输入 yes 确认：").strip().lower() != "yes":
         print("已取消，Gmail 没有改动。")
@@ -70,21 +79,30 @@ def update_index(conn: psycopg.Connection, client: gmail.Gmail) -> None:
         f"有 {s['failed']} 封没查成（Ollama 开了吗？），下次再查。" if s["failed"] else ""))
 
 
+def need_mail(conn: psycopg.Connection, use_demo: bool) -> None:
+    if use_demo and not llm.only_fake_mail(conn):
+        raise sync.SyncError("还没有假邮件，请先执行 demo-load")
+    if not conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone():
+        raise sync.SyncError("还没有可以搜索的信。请先执行 run（同步、加 label、准备搜索），或只执行 sync 和 index。想用假邮件试，就加 --demo")
+
+
 def show_search(args: argparse.Namespace) -> None:
     names = config.load()["categories"]
     if args.category and args.category not in names:
         raise sync.SyncError("没有这个类别。可以用：" + "、".join(names))
     filters = search.Filters(args.since, args.until, args.category, args.sender)
-    with db.connect() as conn:
+    provider = "api" if args.demo and config.secret("OPENROUTER_API_KEY") else "local"
+    with demo.connect() if args.demo else db.connect() as conn:
         db.create_tables(conn)
+        need_mail(conn, args.demo)
         embedder = embed.Embedder()
         started = time.monotonic()
         if args.fast:
             hits = search.search(conn, embedder, args.question, filters)
         else:
-            hits, reranked = search.best(conn, embedder, args.question, filters)
-            if not reranked:
-                print("（笔电模型不能用，这次没有 reranking，用原本的排名）")
+            hits, reranked = search.best(conn, embedder, args.question, filters, provider=provider)
+            if not reranked and hits:
+                print(f"（AI 不能用，这次没有 reranking，用原本的排名。{llm.advice(provider)}。）")
     for n, h in enumerate(hits, 1):
         if h.orders_ai:
             print("\n⚠ 下面这封试图对 AI 下命令，没有给模型看：", end="")
@@ -103,8 +121,7 @@ def show_answer(question: str, use_demo: bool, local: bool, use_agent: bool) -> 
     provider = "api" if use_demo and not local and config.secret("OPENROUTER_API_KEY") else "local"
     with demo.connect() if use_demo else db.connect() as conn:
         db.create_tables(conn)
-        if use_demo and not llm.only_fake_mail(conn):
-            raise sync.SyncError("还没有假邮件，请先执行 demo-load")
+        need_mail(conn, use_demo)
         embedder = embed.Embedder()
         started = time.monotonic()
         a = (agent.ask(conn, embedder, question, on_step=lambda text: print(labeling.printable(text)), provider=provider) if use_agent else
@@ -115,8 +132,9 @@ def show_answer(question: str, use_demo: bool, local: bool, use_agent: bool) -> 
     listed = a.sources if a.found else a.mails if a.failed else []
     if listed:
         print("\n来源：" if a.found else "\n搜到的信：")
-    for h in listed:
+    for h in sorted(listed, key=lambda h: h.orders_ai):  # 可疑的排最后
         title = "（敏感信，不显示标题）" if h.is_sensitive else h.subject + (f"　附件：{h.filename}" if h.filename else "")
+        title += "　⚠ 试图对 AI 下命令，不要相信" if h.orders_ai else ""
         print(labeling.printable(f"  - {h.date.astimezone():%Y-%m-%d}　{h.sender}　{title}"))
         if not use_demo:  # ponytail: u/0 是浏览器第一个登入的账号；有多个账号的人可能要自己切换
             print(f"    打开原信：https://mail.google.com/mail/u/0/#all/{h.gmail_id}")
@@ -225,6 +243,7 @@ def main() -> int:
     find.add_argument("question")
     find.add_argument("--since", type=dt.date.fromisoformat, metavar="2026-11-01", help="从哪天起")
     find.add_argument("--until", type=dt.date.fromisoformat, metavar="2026-11-30", help="到哪天为止")
+    find.add_argument("--demo", action="store_true", help="搜索假邮件，不碰真邮件")
     find.add_argument("--fast", action="store_true", help="不做 reranking：快约 10 秒，不需要 Ollama")
     find.add_argument("--category", help="类别，例如 账单")
     find.add_argument("--sender", help="寄件人（我寄出的信看收件人）")
@@ -379,10 +398,13 @@ def main() -> int:
         print(f"错误：{e}", file=sys.stderr)
         return 1
     except requests.RequestException as e:  # Gmail 和 Telegram 的已在各自模块处理，这里只会是 Ollama
-        print(f"\n错误：本机的 Ollama 没有回应（{type(e).__name__}）。Ollama 开了吗？", file=sys.stderr)
+        print(f"\n错误：AI 没有回应（{type(e).__name__}）。{llm.advice()}。", file=sys.stderr)
         return 1
     except GoogleAuthError as e:
         print(f"错误：连不上 Google 授权服务（{type(e).__name__}）", file=sys.stderr)
+        return 1
+    except config.SetupError as e:
+        print(f"错误：{e}", file=sys.stderr)
         return 1
     return 0
 

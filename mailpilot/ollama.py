@@ -4,7 +4,21 @@ import json
 import requests
 
 URL = "http://127.0.0.1:11434/api/chat"
+TAGS = "http://127.0.0.1:11434/api/tags"
 MODEL = "gpt-oss:20b"
+
+
+def advice() -> str:
+    """模型不能用时，告诉使用者怎么办。"""
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            installed = [m["name"] for m in session.get(TAGS, timeout=5).json()["models"]]
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return "笔电的 Ollama 没有开。请打开 Ollama；还没装就先安装（README 有下载网址）"
+    if MODEL not in installed:
+        return f"还没下载模型。请执行：ollama pull {MODEL}（约 14 GB）"
+    return "Ollama 有开，也有模型，但没有答案，可能是内存不够。关掉一些程序再试一次"
 
 
 def ask(system: str, user: str, schema: dict, num_ctx: int, temperature: float, timeout: int = 300) -> dict:

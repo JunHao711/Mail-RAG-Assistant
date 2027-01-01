@@ -21,12 +21,23 @@ api_model = "openai/gpt-6-luna"
 
 # 顺序就是优先级：同时符合时取最上面的。改了要补标记并重新训练。
 [categories]
-"求职" = "和我投过的申请有关：已收到、已被查看、拒绝、面试、offer"
-"账单" = "账单、收据、付款、保险"
+"求职" = "和我投过的申请有关：已收到、已被查看、拒绝、面试、offer。包括 LinkedIn、招聘平台通知我申请的进度"
+"账单" = "账单、收据、付款成功或失败、保险。购物或订阅的收据也算账单"
 "学校" = "课程、考试、学校通知"
-"个人" = "真人写给我的信"
-"订单" = "购物、物流、订票"
-"通知" = "登录、安全、验证码、GitHub 等系统通知"
+"个人" = "真人写给我的信，谈私事或公事都算：家人、朋友、同事、客户、房东，也包括他们转寄的。平台用 noreply 转来的也算：有人传讯息、留言、回复我、分享文件或邀请我"
+"订单" = "购物、物流、订票的进度，不含收据"
+"通知" = "账号和系统：登录、安全、验证码、GitHub 等系统自动寄的。有推销内容的不算"
 "职位推荐" = "推荐我去投的职位（还没投）"
-"推广" = "广告、优惠、newsletter、Facebook 和 LinkedIn 等社交通知"
+"推广" = "广告、优惠、newsletter、活动或课程推销、Facebook 和 LinkedIn 等社交平台的动态（例如有人看了你的资料、有新帖子）"
 "其他" = "以上都不是，或没把握"
+
+# 编的例子（寄件人 | 标题），教笔电的 LLM 怎样分。类别改名时，这里也要改。
+[label_examples]
+"求职" = ["JobStreet | Your application was viewed by Acme", "LinkedIn | Your application was sent to Acme"]
+"账单" = ["Power Company | Your bill for March is ready", "App Store | Your receipt"]
+"学校" = ["City University | Exam timetable for Semester 2"]
+"个人" = ["Mei Ling | Dinner on Friday?", "Alex Tan (colleague) | FW: contract draft", "Google Docs (noreply) | Mei Ling shared a document with you", "Messenger app (noreply) | New message from Mei Ling"]
+"订单" = ["Shopee | Your parcel is on the way"]
+"通知" = ["Google | New sign-in on Windows", "GitHub | [my-app] Build failed"]
+"职位推荐" = ["JobStreet | 12 new developer jobs for you"]
+"推广" = ["LinkedIn | 3 people viewed your profile", "Facebook | You have 5 new notifications", "Tech Weekly | This week's top 10 tools", "Shopee | 9.9 sale, 50% off"]

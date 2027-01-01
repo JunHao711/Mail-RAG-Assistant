@@ -73,9 +73,12 @@ def test_latest_received_message_is_used(conn):
 
 
 def test_too_few_threads(conn):
-    add(conn, "a")
     with pytest.raises(labeling.LabelError, match="sync"):
         labeling.create_sample(conn)
+    add(conn, "a")
+    add(conn, "b")
+    labeling.create_sample(conn)  # 小 inbox 也可以标
+    assert sorted(r[:2] for r in rows(conn)) == [("a", "train"), ("b", "train")]
 
 
 def answers(*values):
