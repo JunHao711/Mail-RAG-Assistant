@@ -60,7 +60,10 @@ def _object(text: str) -> dict:
 def _post(body: dict, timeout: int) -> dict:
     with requests.Session() as session:
         session.trust_env = False
-        r = session.post(URL, timeout=timeout, json={"model": MODEL, "stream": False, **body})
+        for _ in range(2):  # 模型第一次载入有时会失败（HTTP 500），再试一次就好
+            r = session.post(URL, timeout=timeout, json={"model": MODEL, "stream": False, **body})
+            if r.status_code < 500:
+                break
     r.raise_for_status()
     try:
         return r.json()["message"]

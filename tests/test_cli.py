@@ -3,7 +3,10 @@ import os
 import subprocess
 import sys
 
-from mailpilot import config
+import pytest
+import requests
+
+from mailpilot import config, ollama
 
 
 def test_database_error_is_short_and_has_no_traceback():
@@ -28,3 +31,18 @@ def test_missing_env_is_one_line_with_no_traceback(tmp_path):
 def test_every_example_belongs_to_a_category():
     settings = config.load()
     assert set(settings["label_examples"]) <= set(settings["categories"])
+
+
+def test_model_that_fails_while_loading_is_tried_once_more(monkeypatch):
+    replies = []
+
+    def post(self, url, **_):
+        r = requests.Response()
+        r.status_code, r._content = replies.pop(0), b'{"message": {"content": "{}"}}'
+        return r
+    monkeypatch.setattr(requests.Session, "post", post)
+    replies[:] = [500, 200]
+    assert ollama._post({}, 1) == {"content": "{}"}
+    replies[:] = [500, 500]
+    with pytest.raises(requests.HTTPError):
+        ollama._post({}, 1)
