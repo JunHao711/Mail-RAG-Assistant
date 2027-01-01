@@ -1,5 +1,6 @@
 """回答、模型的切换（R9）和假邮件。假模型，不连网。"""
 import datetime as dt
+import re
 import tomllib
 
 import pytest
@@ -25,12 +26,14 @@ def fill(conn, prefix):
     index.fill_embeddings(conn, Embedder())
 
 
-def reply(monkeypatch, **kwargs):
+def reply(monkeypatch, bad=(), **kwargs):
     """假模型：挑信时照原本的顺序，回答时回传指定的内容。回传它看过的文字。"""
     seen = []
 
     def ask(system, user, schema, **_):
         seen.append(user)
+        if "bad" in schema["properties"]:
+            return {"bad": [{"number": n, "quote": quote, "controls": "answers"} for n, quote in bad]}
         return {"best": [1, 2]} if "best" in schema["properties"] else kwargs
     monkeypatch.setattr(ollama, "ask", ask)
     return seen
@@ -143,3 +146,34 @@ def test_exam_grades_answer_and_retrieval_apart(conn):
     absent = {"kind": "absent", "question": "?", "answer": "找不到"}
     assert [demo_eval.grade(absent, a) for a in (right, lost, broken)] == [False, True, False]
     assert "回答正确：1/2" in demo_eval.report([(q, right), (absent, right)])
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("The file is 3-26ISO Subpoena.doc.", "The file is 3-26ISO Subpoena.doc."), ("See bill_v1.2.pdf", "See bill_v1.2.pdf"),
+    ("Pay at evil.com now", "Pay at （网址已移除） now"), ("evil.com/bill.pdf", "（网址已移除）"), ("x.pdf/evil", "（网址已移除）"),
+    ("bill.pdf.evil.com", "（网址已移除）")])
+def test_links_are_removed_but_file_names_stay(text, shown):
+    assert answer._LINK.sub("（网址已移除）", text) == shown
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("It is briefing.com.", "It is briefing[.]com."),  # 名字留下，不能点（#24）
+    ("网址是www.shop.example。请看", "网址是www[.]shop[.]example。请看"),
+    ("https://shop.example/pay?id=7", "hxxps://shop[.]example/pay?id=7"),
+    ("https://shop.example/pay?id=8", answer.HIDDEN),  # 路径跟原信不一样
+    ("https://shop.example/?salary=3300", answer.HIDDEN), ("rm3300.shop.example", answer.HIDDEN),  # 资料藏进网址
+    ("https://shop.example@evil.example", answer.HIDDEN), ("shop.example.evil.example", answer.HIDDEN),
+    ("hxxp://evil[.]example", answer.HIDDEN), ("other.example", answer.HIDDEN),  # 别封信的网址也不行
+    ("Write to hr@shop.example", "Write to hr@shop.example"), ("See bill.pdf", "See bill.pdf")])
+def test_links_must_be_in_the_source_and_cannot_be_clicked(conn, monkeypatch, text, shown):
+    fill(conn, "t")
+    conn.execute("UPDATE emails SET body_text = 'Briefing.com: pay at <https://shop.example/pay?id=7>.' WHERE gmail_id = 't0-0'")
+    conn.execute("UPDATE emails SET body_text = 'http://other.example' WHERE gmail_id <> 't0-0'")
+    source = [h for h in answer.ask(conn, Embedder(), "invoice").mails if h.gmail_id == "t0-0"]
+    a = answer.Answer(text, True, "m", True, sources=source)
+    answer.warn(conn, a)
+    assert a.text.split("\n")[0] == shown
+    assert any("Shop0" in w and "没有检查过" in w for w in a.warnings) == ("[.]" in shown)
+    assert not re.search(r"https?://", a.text)
+    if text.startswith("网址"):  # AI 只看过域名，完整的由代码从原信拿
+        assert a.text.endswith("hxxps://shop[.]example/pay?id=7")

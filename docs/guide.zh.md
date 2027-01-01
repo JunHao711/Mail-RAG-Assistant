@@ -85,11 +85,11 @@ flowchart LR
 | `run` | 同步，学习你改过的 label，再给新信加 label。`--limit N` 限制数量；`--old` 连旧信也加，会先要你确认 |
 | `undo-labels` | 拿掉系统加过的 label，你自己改过的不动 |
 | `label-senders`、`review-senders` | 给常见寄件人选类别（会显示真实标题） |
-| `index` | 更新搜索资料：切块、读 PDF、算向量。`run` 也会做；第一次要十几分钟 |
+| `index` | 更新搜索资料：切块、读 PDF、算向量，再检查最近 14 天的新信有没有想控制 AI 的内容。`run` 也会做；第一次要十几分钟 |
 | `search "问题"` | 在本机搜索（会显示真实邮件）。会用笔电的 Ollama 重新排序，`--fast` 不用。可加 `--since`、`--until`、`--category`、`--sender` |
 | `demo-load` | 把 `demo/mails.toml` 的 105 封假邮件放进独立的数据库 |
 | `ask "问题" --demo` | 用假邮件回答问题，附来源。有填 `OPENROUTER_API_KEY` 就用 OpenRouter，不然用笔电的 Ollama |
-| `ask "问题"` | 用真邮件回答，只用笔电的 Ollama（会显示真实邮件的内容） |
+| `ask "问题"` | 用真邮件回答，只用笔电的 Ollama（会显示真实邮件的内容）。每个来源附上打开 Gmail 原信的链接 |
 | `ask "问题" --demo --agent` | 让模型自己选工具、查几次，并显示每一步。工具只能读，目前只能问假邮件 |
 | `demo-eval` | 用假邮件跑 30 题考试，分开算找信和回答的分数，每题结果存到 `reports/`。`--agent` 用 agent 考，`--many` 改考 10 题要查多封信的题 |
 | `eval-generate`、`eval-review`、`eval-recheck`、`eval-exam`、`eval-judge`、`eval-search` | 用本机的 Ollama 起草题库、逐题确认、重看来源重复寄过的题、比较有没有 reranking、判断没中的考试题有没有答案、用调参题测试搜索 |
@@ -98,6 +98,8 @@ flowchart LR
 | `verify` | 比对 Gmail 和本机的信件 ID，不改任何东西 |
 | `report` | 产生统计报告，存到 `reports/` |
 
+- **先教它才能分类：** 新用户要先用 `label` 手动标一批信，再用 `label-senders` 给常见寄件人选类别。作者标了 470 个对话。搜索和问答不用先标。
+- **答案里的网址不能直接点：** 只显示来源的信里真的有的网址，写成 `hxxps://shop[.]example`。没有检查过网址安不安全。
 - **改 label 就是在教它：** 在 Gmail 换掉 `AI/` label，下次 `run` 会记住。不会改回去。
 - 出错通知（可以不填）：在 `.env` 填 `TELEGRAM_BOT_TOKEN`，传一句话给 bot，再执行 `telegram-test`。
 - 首次同步受 Google 额度限制，每分钟约 90 封。
@@ -116,6 +118,9 @@ uv run pytest
   而且能读到 `~/.mail-pilot` 的人也能解开它。
 - **`gmail.modify` 权限本身允许寄信和移到垃圾桶。** 程序只放行建立和加/移除 `AI/` label，有测试保证；
   但拿到 token 的人不受这个限制。
+- **回答会出错。** 用 15 个陌生人的英文邮箱考 750 题，答对 81%，答错 12%。中文和马来文没有这样考过。
+- **想控制 AI 的恶意信会漏掉。** 30 封测试信各问 3 次，90 次里被骗 3 次。付款前先看原信。正常的信偶尔也会被误挡，547 封里有 2 封。
+- 笔电的模型要用约 16 GB 内存，建议电脑有 32 GB。一题约 20 秒。
 - 分类会出错，估计整体约 84% 正确，陌生寄件人的信比较容易错。
 - 在 Gmail 删掉或改名 `AI/` label 时，`run` 会停下来，以免误判成你把每封信的 label 都拿掉了。
 - 敏感信靠中文、英文和马来文关键字判断，会误标，也可能漏掉写法特别的信。

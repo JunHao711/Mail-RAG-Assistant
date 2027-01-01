@@ -9,7 +9,7 @@ import requests
 from google.auth.exceptions import GoogleAuthError
 
 from mailpilot import (agent, answer, apply, auth, classify, clean, config, db, demo, demo_eval, embed, eval_set, gmail, index,
-                       labeling, llm, log, report, search, sync, telegram)
+                       labeling, llm, log, report, search, sync, telegram, trust)
 
 
 def gmail_check() -> None:
@@ -65,6 +65,9 @@ def update_index(conn: psycopg.Connection, client: gmail.Gmail) -> None:
     print(f"搜索资料已更新：新切 {r['mails']} 封信，读了 {r['files']['read']} 个 PDF，算了 {r['chunks']} 段。")
     if r["files"]["failed"]:
         print(f"  有 {r['files']['failed']} 封信的附件这次没读成，下次再试。")
+    s = trust.scan(conn, show_progress)
+    print(f"恶意信检查：查了 {s['checked']} 封，挡住 {s['bad']} 封。" + (
+        f"有 {s['failed']} 封没查成（Ollama 开了吗？），下次再查。" if s["failed"] else ""))
 
 
 def show_search(args: argparse.Namespace) -> None:
@@ -83,6 +86,8 @@ def show_search(args: argparse.Namespace) -> None:
             if not reranked:
                 print("（笔电模型不能用，这次没有 reranking，用原本的排名）")
     for n, h in enumerate(hits, 1):
+        if h.orders_ai:
+            print("\n⚠ 下面这封试图对 AI 下命令，没有给模型看：", end="")
         extra = f"　附件：{h.filename}" if h.filename else ""
         print(labeling.printable(f"\n{n}. {h.date.astimezone():%Y-%m-%d}　{h.sender}\n   {h.subject}{extra}"))
         if len(h.copies) > 1:
@@ -93,8 +98,8 @@ def show_search(args: argparse.Namespace) -> None:
 
 
 def show_answer(question: str, use_demo: bool, local: bool, use_agent: bool) -> None:
-    if use_agent and (not use_demo or local or not config.secret("OPENROUTER_API_KEY")):
-        raise sync.SyncError("--agent 目前只能和 --demo 一起用，而且需要 OPENROUTER_API_KEY")
+    if use_agent and not use_demo:  # 本机模型的 agent 考过关、Jun Hao 确认后才开放
+        raise sync.SyncError("--agent 目前只能和 --demo 一起用")
     provider = "api" if use_demo and not local and config.secret("OPENROUTER_API_KEY") else "local"
     with demo.connect() if use_demo else db.connect() as conn:
         db.create_tables(conn)
@@ -102,15 +107,19 @@ def show_answer(question: str, use_demo: bool, local: bool, use_agent: bool) -> 
             raise sync.SyncError("还没有假邮件，请先执行 demo-load")
         embedder = embed.Embedder()
         started = time.monotonic()
-        a = (agent.ask(conn, embedder, question, on_step=lambda text: print(labeling.printable(text))) if use_agent else
+        a = (agent.ask(conn, embedder, question, on_step=lambda text: print(labeling.printable(text)), provider=provider) if use_agent else
              answer.ask(conn, embedder, question, provider))
     print(labeling.printable(f"\n{a.text}"))
+    for text in a.warnings:
+        print(labeling.printable(f"⚠ {text}"))
     listed = a.sources if a.found else a.mails if a.failed else []
     if listed:
         print("\n来源：" if a.found else "\n搜到的信：")
     for h in listed:
         title = "（敏感信，不显示标题）" if h.is_sensitive else h.subject + (f"　附件：{h.filename}" if h.filename else "")
         print(labeling.printable(f"  - {h.date.astimezone():%Y-%m-%d}　{h.sender}　{title}"))
+        if not use_demo:  # ponytail: u/0 是浏览器第一个登入的账号；有多个账号的人可能要自己切换
+            print(f"    打开原信：https://mail.google.com/mail/u/0/#all/{h.gmail_id}")
     print(f"\n模型：{a.model}{'' if a.reranked else '（没有 reranking）'}，{time.monotonic() - started:.1f} 秒。")
 
 
@@ -268,8 +277,6 @@ def main() -> int:
             print(f"放进 {r['saved']} 封假邮件，失败 {r['failed']} 封，读了 {r['files']['read']} 个 PDF，切成 {r['chunks']} 段。")
         elif args.command == "demo-eval":
             provider = "local" if args.local or not config.secret("OPENROUTER_API_KEY") else "api"
-            if args.agent and provider == "local":
-                raise sync.SyncError("--agent 需要 OPENROUTER_API_KEY")
             text = demo_eval.report(demo_eval.run(embed.Embedder(), provider, show_progress, args.agent,
                                                   demo_eval.load(demo_eval.MANY) if args.many else None))
             path = config.ROOT / "reports" / f"demo-{'agent-' if args.agent else ''}{dt.datetime.now():%Y%m%d-%H%M%S}.txt"

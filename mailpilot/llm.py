@@ -45,8 +45,14 @@ def ask(conn: psycopg.Connection, system: str, user: str, schema: dict, num_ctx:
         raise ValueError("模型回传的格式不对") from e
 
 
-def chat(conn: psycopg.Connection, messages: list[dict], tools: list[dict], tool_choice: str | dict) -> dict:
-    """agent 的一步：回传模型的讯息，里面写着它想用哪个工具。只有假邮件能用。"""
+def chat(conn: psycopg.Connection, messages: list[dict], tools: list[dict], tool_choice: str | dict,
+         provider: str = "local") -> dict:
+    """agent 的一步：回传模型的讯息，里面写着它想用哪个工具。"""
+    if provider == "local":  # Ollama 不能指定要用哪个工具，所以只把那个工具给它
+        only = tool_choice["function"]["name"] if isinstance(tool_choice, dict) else None
+        return ollama.chat(messages, [t for t in tools if only in (None, t["function"]["name"])], num_ctx=12288)
+    if provider != "api":
+        raise RealMailError("没有这个模型来源")
     return _post(conn, {"messages": messages, "tools": tools, "tool_choice": tool_choice})
 
 

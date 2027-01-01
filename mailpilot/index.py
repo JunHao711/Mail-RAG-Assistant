@@ -9,7 +9,7 @@ from email.utils import parseaddr
 
 import psycopg
 
-from mailpilot import config, embed, pdf
+from mailpilot import clean, config, embed, pdf
 from mailpilot.gmail import Gmail, GmailError, NotFound
 from mailpilot.log import log
 from mailpilot.sync import MAX_CONSECUTIVE_API_FAILURES, SyncError
@@ -18,6 +18,7 @@ WORKERS, THREADS = 4, 4
 BATCH = 64
 MAX_TITLE = 100  # 放在每段前面的「寄件人 标题」最多几个字，确保加上 400 tokens 不会超过模型上限
 HAN = "\u3400-\u9fff"
+QUOTED = "[Older message quoted below this email, written by someone else at an earlier time]"
 
 
 def normalize(text: str) -> str:
@@ -42,14 +43,14 @@ def split(text: str, spans: list[tuple[int, int]], size: int, overlap: int) -> l
 
 
 def _add(conn: psycopg.Connection, embedder, gmail_id: str, attachment_id: int | None, heading: str,
-         text: str) -> None:
+         text: str, first: int = 0, note: str = "") -> None:
     c = config.load()["chunks"]
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO chunks (gmail_id, attachment_id, position, content, search_text)
                VALUES (%s, %s, %s, %s, %s)""",
-            [(gmail_id, attachment_id, i, piece, normalize(f"{heading}\n{piece}"))
-             for i, piece in enumerate(split(text, embedder.spans(text), c["size"], c["overlap"]))])
+            [(gmail_id, attachment_id, i, note + piece, normalize(f"{heading}\n{piece}"))
+             for i, piece in enumerate(split(text, embedder.spans(text), c["size"], c["overlap"]), first)])
 
 
 def add_mail(conn: psycopg.Connection, embedder) -> int:
@@ -64,6 +65,28 @@ def add_mail(conn: psycopg.Connection, embedder) -> int:
                     [ids[start:start + BATCH]]).fetchall():
                 _add(conn, embedder, gmail_id, None, title(sender, subject), body)
     return len(ids)
+
+
+def add_quoted(conn: psycopg.Connection, embedder) -> int:
+    """reply 下面附带的旧对话：inbox 其他信里没有的才切块。在 add_mail 之后做。回传有几封信多了内容。"""
+    todo = conn.execute("""SELECT gmail_id, sender, subject, body_text FROM emails
+                           WHERE body_quoted IS NULL AND body_clean IS NOT NULL ORDER BY date, gmail_id""").fetchall()
+    if not todo:
+        return 0
+    known = {flat for own, old in conn.execute("SELECT body_clean, coalesce(body_quoted, '') FROM emails WHERE body_clean IS NOT NULL")
+             for text in (own, old) for _, flat in clean.paragraphs(text)}
+    added = 0
+    for start in range(0, len(todo), BATCH):
+        with conn.transaction():
+            for gmail_id, sender, subject, body in todo[start:start + BATCH]:
+                text = clean.quoted(body, subject, known)
+                conn.execute("UPDATE emails SET body_quoted = %s WHERE gmail_id = %s", [text, gmail_id])
+                if text:
+                    first = conn.execute("SELECT count(*) FROM chunks WHERE gmail_id = %s AND attachment_id IS NULL",
+                                         [gmail_id]).fetchone()[0]
+                    _add(conn, embedder, gmail_id, None, title(sender, subject), text, first, QUOTED + "\n")
+                    added += 1
+    return added
 
 
 def _files(part: dict) -> Iterator[dict]:
@@ -143,6 +166,7 @@ def fill_embeddings(conn: psycopg.Connection, embedder, progress=lambda n, total
 def update(conn: psycopg.Connection, gmail: Gmail, embedder=None, progress=lambda n, total: None) -> dict:
     embedder = embedder or embed.Embedder(threads=THREADS)
     mails = add_mail(conn, embedder)
+    add_quoted(conn, embedder)
     files = add_attachments(conn, gmail, embedder, progress)
     chunks = fill_embeddings(conn, embedder, progress)
     log.info("index mails=%d files=%s chunks=%d", mails, dict(files), chunks)

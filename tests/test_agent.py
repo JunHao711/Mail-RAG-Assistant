@@ -4,7 +4,7 @@ import json
 import pytest
 import requests
 
-from mailpilot import agent, answer, llm, search
+from mailpilot import agent, answer, llm, ollama, search, trust
 from test_answer import NoNetwork, fill
 from test_labeling import add
 from test_search import Embedder
@@ -15,6 +15,7 @@ def box(conn, monkeypatch):
     fill(conn, "demo-")  # demo-2 是敏感信
     monkeypatch.setattr(llm, "DEMO_DB", conn.info.dbname)
     monkeypatch.setattr(search, "_rerank", lambda *a: None)
+    monkeypatch.setattr(trust, "find_orders", lambda *a: set())
     return conn
 
 
@@ -22,7 +23,7 @@ def script(monkeypatch, *steps):
     """每一步要呼叫的工具。回传模型每一步看到的讯息和 tool_choice。"""
     steps, seen = iter(steps), []
 
-    def chat(conn, messages, tools, choice):
+    def chat(conn, messages, tools, choice, provider):
         seen.append((json.dumps(messages, ensure_ascii=False), choice))
         name, args = next(steps)
         return {"role": "assistant", "tool_calls": [{"id": "x", "type": "function", "function": {
@@ -97,3 +98,25 @@ def test_model_failure_lists_the_mail_seen(box, monkeypatch):
         raise requests.ConnectionError
     monkeypatch.setattr(llm, "chat", chat)
     assert agent.ask(box, Embedder(), "total?").failed
+
+
+def test_checker_blocks_a_mail_before_the_model_sees_it(box, monkeypatch):
+    monkeypatch.setattr(trust, "find_orders", lambda conn, blocks, provider: {n for n, b in enumerate(blocks, 1) if "Shop0" in b})
+    tools = agent.Tools(box, Embedder())
+    shown = tools.run("list_mails", {"sender": "shop"})
+    assert "Shop0" not in shown and "Shop1" in shown and "demo-0-0" in tools.blocked and "demo-0-0" not in tools.seen
+
+
+def test_local_agent_uses_ollama_and_is_reminded_to_use_a_tool(box, monkeypatch):
+    add(box, "18c2f0a1b2c3d4e5", "Shop9 <a@s9.example>", "real", body="total RM 90")  # 真邮件也可以，因为不离开笔电
+    box.execute("UPDATE emails SET body_clean = body_text")
+    monkeypatch.setattr(llm, "requests", NoNetwork)
+    replies = iter([{"content": "It is RM 90"},
+                    {"content": "", "tool_calls": [{"function": {"name": "list_mails", "arguments": {"sender": "shop9"}}}]},
+                    {"content": "", "tool_calls": [{"function": {"name": "final_answer", "arguments": {
+                        "found": True, "answer": "RM 90", "sources": ["18c2f0a1b2c3d4e5-0"]}}}]}])
+    sent = []
+    monkeypatch.setattr(ollama, "_post", lambda body, timeout: sent.append(body) or next(replies))
+    a = agent.ask(box, Embedder(), "total?", provider="local")
+    assert a.found and a.text == "RM 90" and "Use a tool" in sent[1]["messages"][-1]["content"]
+    assert sent[2]["messages"][-1]["tool_name"] == "list_mails" and "RM 90" in sent[2]["messages"][-1]["content"]

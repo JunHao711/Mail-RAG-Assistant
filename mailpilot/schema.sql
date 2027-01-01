@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS sync_failures (
 -- v2：清理后的正文。NULL 代表还没清理；改了清理规则就全部设回 NULL。
 ALTER TABLE emails ADD COLUMN IF NOT EXISTS body_clean text;
 
+-- 附在 reply 下面、inbox 其他信里没有的旧对话，只给搜索用，不影响 label。NULL 代表还没看过。
+ALTER TABLE emails ADD COLUMN IF NOT EXISTS body_quoted text;
+
 -- v2：使用者手动标的答案。gmail_id 是标记时看到的那封信。
 CREATE TABLE IF NOT EXISTS labeled_threads (
     thread_id  text PRIMARY KEY,
@@ -115,6 +118,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding_model text
 );
 CREATE INDEX IF NOT EXISTS chunks_mail ON chunks (gmail_id);
+
+-- 恶意信检查（trust.scan）：true = 对 AI 下命令，false = 查过没问题，NULL = 还没查。改了 GUARD 就全部设回 NULL。
+ALTER TABLE emails ADD COLUMN IF NOT EXISTS ai_orders boolean;
 
 -- v3：题库。tune = 调参，accept = 验收，absent = 答案不存在。confirmed 是 NULL 代表使用者还没看，false 代表不要。
 CREATE TABLE IF NOT EXISTS eval_questions (

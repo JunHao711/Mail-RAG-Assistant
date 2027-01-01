@@ -1,7 +1,7 @@
 """v2 阶段 1：清理正文。"""
 import pytest
 
-from mailpilot.clean import clean, fill
+from mailpilot.clean import clean, fill, paragraphs, quoted
 
 
 @pytest.mark.parametrize("body", [
@@ -56,3 +56,21 @@ def test_fill_only_touches_uncleaned(conn):
                VALUES (%s, 't', '', '', '', now(), 'hi', '{}', true, false, false, %s)""", [i, done])
     assert fill(conn) == 1
     assert conn.execute("SELECT body_clean FROM emails ORDER BY gmail_id").fetchall() == [("hi",), ("KEEP",)]
+
+
+ALI = "On Mon, 1 Dec 2026, Ali <ali@example.com> wrote:\n> The meeting moved to Friday\n> at 3pm.\n>\n> See you in Cyberjaya."
+
+
+def test_quoted_text_is_kept_only_when_the_inbox_does_not_have_it():
+    assert quoted("No problem.\n\n" + ALI, "Re: Meeting", set()) == (
+        "On Mon, 1 Dec 2026, Ali <ali@example.com> wrote:\nThe meeting moved to Friday\nat 3pm.\n\nSee you in Cyberjaya.")
+    known = {flat for _, flat in paragraphs("The meeting moved to Friday at 3pm.\n\nSee you in Cyberjaya.")}
+    assert quoted("No problem.\n\n" + ALI, "Re: Meeting", known) == ""  # 原信在 inbox，换行不同也认得
+
+
+def test_same_quote_is_kept_once_and_headers_are_not_kept_alone():
+    known, outlook = set(), "Ok.\n-----Original Message-----\nFrom: Ali\nSent: Monday\nTo: Siti\nSubject: Meet\n\nFriday 3pm."
+    first = quoted(outlook, "RE: Meet", known)
+    assert "From: Ali" in first and "Friday 3pm." in first and "Ok." not in first
+    assert quoted(outlook.replace("Ok.", "Thanks!"), "RE: Meet", known) == ""
+    assert quoted("Just a normal mail.", "Hi", set()) == ""

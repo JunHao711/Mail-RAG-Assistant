@@ -42,7 +42,7 @@ def run(embedder, provider: str, progress=lambda n, total: None, use_agent: bool
     def one(q: dict) -> answer.Answer:
         with demo.connect() as conn:
             llm.spent.usd, started = 0, time.monotonic()
-            a = (agent.ask(conn, embedder, q["question"], TODAY) if use_agent else
+            a = (agent.ask(conn, embedder, q["question"], TODAY, provider=provider) if use_agent else
                  answer.ask(conn, embedder, q["question"], provider, TODAY))
             a.usd, a.seconds = llm.spent.usd, time.monotonic() - started
             return a

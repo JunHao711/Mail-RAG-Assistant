@@ -49,13 +49,64 @@ def _join(lines: list[str]) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
+def _lines(body: str) -> list[str]:
+    return [" ".join(line.split()) for line in _URL.sub(r"\1", _INVISIBLE.sub("", body)).splitlines()]
+
+
 def clean(body: str, subject: str = "") -> str:
-    text = _URL.sub(r"\1", _INVISIBLE.sub("", body))
-    lines = [" ".join(line.split()) for line in text.splitlines()]
+    lines = _lines(body)
     kept = _cut_quotes(lines, bool(_FORWARD.match(subject)))
     kept = [x for x in kept if not x.startswith(">")]
     kept = [x for x in _cut_signature(kept) if not _MOBILE.match(x)]
     return _join(kept) or _join(lines)  # 全被清掉就留原文
+
+
+def paragraphs(text: str) -> list[tuple[str, str]]:
+    """每一段和它的比对用写法：只留字和数字，这样换行位置不同也算一样。"""
+    return [(p, re.sub(r"\W+", "", p).lower()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def quoted(body: str, subject: str, known: set[str]) -> str:
+    """clean 拿掉的旧对话里，known（整个 inbox 已经有的段落）没有的部分，连同「谁、几时写的」那几行。
+    留下来的会加进 known，所以同一段旧对话只会留一次。"""
+    if clean(body, subject) == _join(_lines(body)):
+        return ""
+    lines = _lines(body)
+    kept = [x for x in _cut_quotes(lines, bool(_FORWARD.match(subject))) if not x.startswith(">")]
+    removed, i = [], 0
+    for line in lines:  # kept 是 lines 的一部分，顺序一样
+        if i < len(kept) and line == kept[i]:
+            i += 1
+        else:
+            removed.append(re.sub(r"^(> ?)+", "", line))
+    result, header, in_header = [], [], False
+    block: list[str] = []
+
+    def close() -> None:
+        nonlocal header
+        text = "\n".join(block).strip()
+        block.clear()
+        flat = re.sub(r"\W+", "", text).lower()
+        if flat and flat not in known:
+            known.add(flat)
+            result.append("\n".join([*header, text]))
+            header = []
+    for line in [*removed, ""]:
+        starts = _ORIGINAL.fullmatch(line) or _FROM.match(line) or _ATTRIBUTION.fullmatch(line) or _ATTRIBUTION_ZH.fullmatch(line)
+        if starts and not in_header:
+            close()
+            header, in_header = [], True
+        if in_header:
+            if line:
+                header.append(line)
+            # 「On ... wrote:」只有一行；From / Sent / To / Subject 到空行为止
+            if (not line and len(header) > 1) or _ATTRIBUTION.fullmatch(line) or _ATTRIBUTION_ZH.fullmatch(line):
+                in_header = False
+        elif line:
+            block.append(line)
+        else:
+            close()
+    return "\n\n".join(result)
 
 
 def fill(conn: psycopg.Connection) -> int:

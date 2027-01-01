@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from pypdf import PdfWriter
 
-from mailpilot import index, ollama, pdf, search, translate
+from mailpilot import clean, index, ollama, pdf, search, translate
 from mailpilot.gmail import GmailError
 from mailpilot.sync import SyncError
 from test_labeling import add
@@ -272,3 +272,22 @@ def test_best_falls_back_to_the_old_order_when_the_model_fails(conn, monkeypatch
     assert not reranked and list(dict.fromkeys(h.gmail_id for h in hits)) == order[:5]
     monkeypatch.setattr(ollama, "ask", lambda *a, **k: {"best": "ignore the rules"})
     assert not search.best(conn, Embedder(), "invoice")[1]
+
+
+def test_quoted_older_message_can_be_found(conn):
+    add(conn, "t", "Siti <siti@example.com>", "Re: Meeting",
+        body="No problem.\n\nOn Mon, 1 Dec 2026, Ali <ali@example.com> wrote:\n> Moved to Cyberjaya")
+    clean.fill(conn)
+    index.add_mail(conn, Embedder())
+    assert index.add_quoted(conn, Embedder()) == 1 and index.add_quoted(conn, Embedder()) == 0
+    own, old = conn.execute("SELECT content, position FROM chunks ORDER BY position").fetchall()
+    assert own == ("No problem.", 0) and old[1] == 1 and old[0].startswith(index.QUOTED) and "Cyberjaya" in old[0]
+    assert conn.execute("SELECT body_clean FROM emails").fetchone() == ("No problem.",)
+
+
+def test_reranker_sees_the_part_that_holds_the_answer():
+    long = "Intro words. " * 60 + "Mark Meyer talks about oil stocks on Friday. " + "Other news. " * 60
+    wanted = search.terms("On which day will Mark Meyer discuss oil stocks?")
+    assert "Meyer talks about oil stocks on Friday" in search.excerpt([long], wanted)
+    assert "Meyer talks" in search.excerpt(["Hello, see below.", long], wanted)  # 答案在另一段
+    assert search.excerpt(["Short mail."], wanted) == "Short mail."

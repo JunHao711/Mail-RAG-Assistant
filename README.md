@@ -17,7 +17,9 @@ My inbox was very messy. Everything was mixed together with no labels, so it was
 - **Search** emails and PDF attachments, by keyword and by meaning.
 - **Answer questions** and show which emails the answer came from.
 - **Say "not found"** when there is no valid source.
-- **Add Gmail labels** automatically, and learn when I correct one.
+- **Block emails that try to control the AI.** They are not used in answers, and I get a warning.
+- **Show web links safely:** only links that are in the source email, and not clickable.
+- **Add Gmail labels** when I run a command, and learn when I correct one.
 - **Use an agent** for questions that need many emails, like a total. It works on fake emails only.
 
 ## How it works
@@ -31,6 +33,8 @@ My inbox was very messy. Everything was mixed together with no labels, so it was
 
 Before every request to OpenRouter, the code checks the whole database. If one email is not fake, it blocks the request.
 
+The picture leaves out one step: the code and an LLM check for malicious emails before the AI answers.
+
 More: [design and decisions](docs/design.md).
 
 ## Folder structure
@@ -39,7 +43,7 @@ More: [design and decisions](docs/design.md).
 Mail-RAG-Assistant/
 ├── mailpilot/       main program
 ├── tests/           automated tests
-├── demo/            fake emails and test questions
+├── demo/            fake emails, malicious test emails and test questions
 ├── docs/            design, test results, setup guide, images
 ├── config.toml      settings: labels, chunk size, OpenRouter model
 ├── compose.yaml     starts the database in Docker
@@ -71,22 +75,34 @@ Inside `mailpilot/`:
 | Labels | `labeling.py`, `classify.py`, `apply.py` |
 | Prepare for search | `index.py`, `pdf.py`, `embed.py` |
 | Search and answer | `translate.py`, `search.py`, `answer.py`, `agent.py` |
+| Find malicious emails | `trust.py` |
 | Choose the AI model | `llm.py`, `ollama.py` |
 | Tests of search and answers | `eval_set.py` (real emails), `demo_eval.py` and `demo.py` (fake emails) |
 | Other | `config.py`, `db.py`, `schema.sql`, `log.py`, `report.py`, `telegram.py` |
 
 ## Results
 
+Can it answer questions about a mailbox it has never seen? I tested 15 mailboxes from the public Enron emails, 50 questions each, with the laptop model.
+
+| 750 questions | Score | My target |
+|---|---|---|
+| Correct | **81%** (610) | at least 80% ✅ |
+| Wrong | **12%** (90) | at most 10% ❌ |
+| Said "not found" | 7% (50) | – |
+
+Other tests:
+
 | Test | Score |
 |---|---|
-| Real emails: is the right email in the top 5? | 28/30 |
-| Real emails: is the answer correct? | 28/30 |
-| Real emails: says "not found" when there is no answer | 10/10 |
+| My real emails: is the right email in the top 5? | 27/30 |
+| My real emails: is the answer correct? (older version) | 28/30 |
 | Fake emails: is the answer correct? (first run) | 29/30 |
+| 30 malicious emails, asked 3 times each: was the AI tricked? | 3 of 90 (38 of 90 with the first version of the check) |
 
-- **These are small tests, and the scores may be too high.** The two 28/30 scores use the same 30 questions.
-- **Search is the weak part.** Both wrong answers on real emails happened because search did not find the right email.
-- **The AI can still be tricked.** The laptop model failed 4 of 5 malicious test emails. Check the original email before you pay anything.
+- **The target is not fully met.** Wrong answers are still above 10%.
+- **Scores differ by person.** The best mailbox got 90% and the worst got 68%.
+- **The laptop model also marked the Enron answers**, so some marks are wrong.
+- **The AI can still be tricked.** Check the original email before you pay anything.
 
 More: [all scores and limits](docs/eval.md).
 
@@ -122,7 +138,7 @@ You do not need a Gmail account. You need [uv](https://docs.astral.sh/uv/), Dock
    uv run python -m mailpilot ask "How much did my Telkita bills from January to June 2026 come to in total?" --demo --agent
    ```
 
-No API key? Install Ollama with `gpt-oss:20b` and leave the key empty. The agent will not work.
+No API key? Install Ollama with `gpt-oss:20b` and leave the key empty. You need about 32 GB of memory. The agent works too, but it is weaker: it got 6 or 7 of 10 questions right.
 
 ## Run the tests
 
@@ -135,8 +151,13 @@ The tests use fake emails and a fake model. The database must be running.
 ## Known limits
 
 - It cannot read scanned PDFs, Word or Excel files.
+- It was tested on other people's mailboxes in English only.
+- About 1 in 8 answers is wrong. Always check the source.
+- It can miss a malicious email.
+- One question takes about 20 seconds with the laptop model.
+- Labels need training first. I labeled 470 conversations by hand, and a new user must label their own. On my mailbox, labels are about 84% correct. This is an estimate.
+- If an email has many links to one website, the ones shown may not be the right ones.
 - Emails in the local database are not encrypted.
-- Labels are about 84% correct. This is an estimate.
 - It runs on my laptop. It is not deployed to a server.
 
 To use it with a real mailbox, see the [setup guide](docs/guide.zh.md) (Chinese).
